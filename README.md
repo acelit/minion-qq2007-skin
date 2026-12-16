@@ -61,8 +61,8 @@ minion-qq2007-skin/
         ├── inject.js            # CDP 注入器
         ├── cyber-neon.css       # QQ 2007 调色板（40 个 --color-* 变量）
         ├── qq/                  # 小黄人头像 / 立绘 / 冲浪图 / 等级图标
-        ├── avatar-gallery/      # 头像选择器素材库（102 张）
-        ├── qqshow-assets/       # QQ 秀换装素材（1239 件）
+        ├── avatar-gallery/      # 头像选择器素材库（5 个分类 / 99 张）
+        ├── qqshow-assets/       # QQ 秀换装素材（20 个分类 / 1239 件）
         └── qqshow-data.json
 ```
 
