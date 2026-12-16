@@ -1,0 +1,7 @@
+# 运行时日志与状态（安装后才产生，不入库）
+*.log
+disabled
+arm.disable
+
+# 系统
+.DS_Store

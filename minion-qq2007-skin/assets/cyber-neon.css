@@ -1,0 +1,340 @@
+/* ============================================================
+   QoderWork 自定义皮肤 · QQ 2007 怀旧版
+   参考 qq2007theme(Codex 主题)的视觉语言，移植到 QoderWork。
+   把 dark-glass 深色主题的令牌整体翻成浅色 QQ 蓝：
+   白色面板 + 淡蓝底 + QQ 蓝强调 + 微软雅黑 + 经典蓝色滚动条。
+   ============================================================ */
+
+:root,
+:root[data-theme="dark-glass"],
+:root[data-theme] {
+  color-scheme: light !important;
+
+  /* ---------- QQ 蓝色阶 ---------- */
+  --qq-blue-900: #124f89;
+  --qq-blue-700: #087fd1;
+  --qq-blue-500: #35a9ef;
+  --qq-blue-300: #8ed1f7;
+  --qq-blue-100: #dff2ff;
+  --qq-blue-050: #f3faff;
+  --qq-ink: #153656;
+
+  /* ---------- 背景：白面板 + 淡蓝底 ---------- */
+  --color-bg-base:        #eaf6ff !important;
+  --color-bg-layout:      #dff2ff !important;
+  --color-bg-container:   #ffffff !important;
+  --color-bg-elevated:    #ffffff !important;
+  --color-bg-spotlight:   #f3faff !important;
+  --color-bg-mask:        rgba(8,40,72,.38) !important;
+  --color-text-base:      #153656 !important;
+
+  /* ---------- 主色：QQ 蓝 ---------- */
+  --color-primary:              #087fd1 !important;
+  --color-primary-hover:        #2f9fe8 !important;
+  --color-primary-active:       #0a6bb0 !important;
+  --color-primary-text:         #0a6bb0 !important;
+  --color-primary-text-hover:   #2f9fe8 !important;
+  --color-primary-text-active:  #075a91 !important;
+  --color-primary-bg:           #dff2ff !important;
+  --color-primary-bg-hover:     #cfeaff !important;
+  --color-primary-border:       #75add4 !important;
+  --color-primary-border-hover: #3b88c2 !important;
+  --color-text-on-primary:      #ffffff !important;
+
+  /* ---------- 文字：深蓝墨 ---------- */
+  --color-text:            #153656 !important;
+  --color-text-secondary:  #426b8d !important;
+  --color-text-tertiary:   #5c7892 !important;
+  --color-text-quaternary: #88a3b8 !important;
+
+  /* ---------- 描边：浅蓝 ---------- */
+  --color-border:           #a9d0ea !important;
+  --color-border-secondary: #c6e2f3 !important;
+  --color-border-tertiary:  #dceefb !important;
+
+  /* ---------- 填充：淡蓝灰 ---------- */
+  --color-fill:            #dff2ff !important;
+  --color-fill-secondary:  #eaf6ff !important;
+  --color-fill-tertiary:   #f3faff !important;
+  --color-fill-quaternary: #f7fbff !important;
+
+  /* ---------- 链接/语义色 ---------- */
+  --color-link:    #006fbd !important;
+  --color-success: #2c9b13 !important;
+  --color-info:    #087fd1 !important;
+  --color-warning: #f4a010 !important;
+  --color-error:   #e5533a !important;
+
+  /* ---------- 点缀色 ---------- */
+  --color-orange: #ff8a3d !important;
+  --color-yellow: #ffb12b !important;
+  --color-teal:   #35a9ef !important;
+  --color-blue:   #087fd1 !important;
+  --color-purple: #7a5be0 !important;
+  --color-pink:   #e06d8a !important;
+}
+
+/* ============================================================
+   字体：微软雅黑 / 苹方（QQ 经典 UI 字体）
+   ============================================================ */
+:root[data-theme] body,
+:root[data-theme] button,
+:root[data-theme] input,
+:root[data-theme] textarea,
+:root[data-theme] select,
+:root[data-theme] [role="button"],
+:root[data-theme] [role="textbox"],
+:root[data-theme] [contenteditable="true"] {
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "微软雅黑",
+               "PingFang SC", "苹方", sans-serif !important;
+}
+
+/* ============================================================
+   选中 & 焦点
+   ============================================================ */
+::selection {
+  background: #35a9ef !important;
+  color: #ffffff !important;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="textbox"]:focus-visible {
+  outline: 2px solid #ffb12b !important;   /* QQ 经典橙色焦点框 */
+  outline-offset: 1px;
+}
+
+a { text-shadow: none; color: #006fbd; }
+
+/* ============================================================
+   滚动条 · 简洁长方形灰色（#c1c1c1）
+   ============================================================ */
+* { scrollbar-color: #c1c1c1 transparent; }
+
+::-webkit-scrollbar { width: 12px; height: 12px; }
+
+::-webkit-scrollbar-track {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+::-webkit-scrollbar-thumb {
+  min-height: 30px;
+  background: #c1c1c1 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a8a8a8 !important;
+}
+
+::-webkit-scrollbar-corner { background: transparent !important; }
+
+/* ============================================================
+   用户发送消息气泡 → QQ 浅蓝气泡
+   ============================================================ */
+.bg-sage-bg {
+  background-color: #dff2ff !important;
+  border: 1px solid #9fd0ee !important;
+}
+.bg-sage-bg,
+.bg-sage-bg * {
+  color: #153656 !important;
+}
+
+/* ============================================================
+   代码块 / 引用 → 淡蓝纸张感
+   ============================================================ */
+pre, blockquote, table, code {
+  border-color: #8ebfe0 !important;
+}
+code {
+  background: #e5f4ff !important;
+  color: #0f568e !important;
+}
+
+/* 给主内容顶部留出 QQ 标题栏(30px)的空间，避免遮住 chat-panel-header 里的
+   聊天标题、问题反馈、用量指示等。使用 padding + box-sizing 保证内部 flex
+   仍然能撑满余下高度。 */
+:root[data-theme] html,
+:root[data-theme] body {
+  box-sizing: border-box !important;
+  padding-top: 30px !important;
+  height: 100vh !important;
+  overflow: hidden !important;
+}
+
+/* 应用主根节点自己也用 100vh，会把底部 30px 顶出窗口外（左边栏底部按钮看不见）。
+   必须显式收成 100vh - 30px。 */
+:root[data-theme] .agents-layout-root {
+  height: calc(100vh - 30px) !important;
+  max-height: calc(100vh - 30px) !important;
+}
+
+/* ============================================================
+   布局着色 · 对齐 qq2007-codex 参考图的浅色调
+   - 中央聊天区：纯白纸面
+   - 左右两侧（导航栏 / 停靠面板）：非常浅的蓝白色，仅一点点渐变
+   - 各栏之间的缝隙：淡蓝
+   ============================================================ */
+
+/* 整体窗口底 → 淡蓝，各栏缝隙也是蓝色 */
+:root[data-theme] .agents-layout-root {
+  background: #cee0ef !important;
+}
+
+/* 中央主聊天区 → 纯白（排除右侧停靠面板） */
+:root[data-theme] .agents-chat-panel:not(.workbench-aux-card):not(.workbench-right-dock-panel),
+:root[data-theme] .workbench-card:not(.workbench-aux-card):not(.workbench-right-dock-panel) {
+  background: #ffffff !important;
+}
+
+/* 左侧导航栏 → 参考 qq2007-codex 的近白偏蓝色调 */
+:root[data-theme] .agents-sidebar {
+  background: linear-gradient(180deg, #f3f7fb 0%, #e2ecf5 100%) !important;
+}
+
+/* 左侧栏文字统一改成黑色（选中项因 :has() 规则仍为白字，优先级会覆盖此项） */
+:root[data-theme] .agents-sidebar,
+:root[data-theme] .agents-sidebar * {
+  color: #000000 !important;
+}
+
+/* 右侧停靠面板 → 同左侧色调 */
+:root[data-theme] .workbench-right-dock-panel,
+:root[data-theme] .aux-panel.workbench-aux-card {
+  background: linear-gradient(180deg, #f3f7fb 0%, #e2ecf5 100%) !important;
+}
+
+/* ============================================================
+   侧边栏「当前选中项」→ 经典 QQ / Win XP 蓝色高亮条
+   命中：.agents-sidebar 里带 rounded 圆角 + bg-fill-secondary 的项。
+   参考 qq2007-codex：饱和度较高的蓝色渐变 + 白字 + 深蓝描边。
+   ============================================================ */
+/* ============================================================
+   侧边栏「当前选中项」→ 浅蓝底 + 黑字（用户要求全黑，方便阅读）
+   命中：.agents-sidebar 里带 rounded 圆角 + bg-fill-secondary 的项。
+   ============================================================ */
+:root[data-theme] .agents-sidebar div[class~="bg-fill-secondary"][class~="rounded"],
+:root[data-theme] .agents-sidebar a[class~="bg-fill-secondary"][class~="rounded"],
+:root[data-theme] .agents-sidebar button[class~="bg-fill-secondary"][class~="rounded"],
+:root[data-theme] .agents-sidebar div[class~="bg-fill-secondary"][class~="rounded-md"],
+:root[data-theme] .agents-sidebar a[class~="bg-fill-secondary"][class~="rounded-md"],
+:root[data-theme] .agents-sidebar button[class~="bg-fill-secondary"][class~="rounded-md"] {
+  background: linear-gradient(180deg,
+      #d4e9f8 0%,
+      #b6d6ee 45%,
+      #a4c8e6 55%,
+      #c1def2 100%) !important;
+  border: 1px solid #7fb0d8 !important;
+  box-shadow:
+    inset 0 1px rgba(255,255,255,.6),
+    0 1px 2px rgba(0,50,120,.15) !important;
+  color: #000000 !important;
+}
+:root[data-theme] .agents-sidebar div[class~="bg-fill-secondary"][class~="rounded"] *,
+:root[data-theme] .agents-sidebar a[class~="bg-fill-secondary"][class~="rounded"] *,
+:root[data-theme] .agents-sidebar button[class~="bg-fill-secondary"][class~="rounded"] *,
+:root[data-theme] .agents-sidebar div[class~="bg-fill-secondary"][class~="rounded-md"] *,
+:root[data-theme] .agents-sidebar a[class~="bg-fill-secondary"][class~="rounded-md"] *,
+:root[data-theme] .agents-sidebar button[class~="bg-fill-secondary"][class~="rounded-md"] * {
+  color: #000000 !important;
+  text-shadow: none !important;
+}
+/* 选中态里的图标线条 → 深蓝墨色（黑字风格） */
+:root[data-theme] .agents-sidebar div[class~="bg-fill-secondary"][class~="rounded"] svg,
+:root[data-theme] .agents-sidebar a[class~="bg-fill-secondary"][class~="rounded"] svg,
+:root[data-theme] .agents-sidebar button[class~="bg-fill-secondary"][class~="rounded"] svg,
+:root[data-theme] .agents-sidebar div[class~="bg-fill-secondary"][class~="rounded-md"] svg,
+:root[data-theme] .agents-sidebar a[class~="bg-fill-secondary"][class~="rounded-md"] svg,
+:root[data-theme] .agents-sidebar button[class~="bg-fill-secondary"][class~="rounded-md"] svg {
+  color: #000000 !important;
+  stroke: currentColor !important;
+}
+
+/* 侧栏非选中项的 hover 背景 → 淡蓝，避免默认 hover 太重 */
+:root[data-theme] .agents-sidebar div[class*="hover:bg-fill"]:hover,
+:root[data-theme] .agents-sidebar a[class*="hover:bg-fill"]:hover,
+:root[data-theme] .agents-sidebar button[class*="hover:bg-fill"]:hover {
+  background: #dfeaf5 !important;
+}
+
+/* ============================================================
+   聊天列表「当前选中项」→ 蓝色高亮 overlay
+   实际选中态是一个 <span class="absolute inset-0 rounded-md
+   bg-fill-secondary pointer-events-none"> 覆盖层。
+   注意：[class*="bg-fill-secondary"] 会误伤 Tailwind 前缀类
+   （hover:bg-fill-secondary / data-[state]:bg-fill-secondary），
+   必须用 [class~="bg-fill-secondary"] 精确匹配整个 class 词。
+   1) overlay 自身刷成 QQ 蓝渐变
+   2) 通过 :has() 让 overlay 所在的行容器把它内部的文字/图标全刷白
+   ============================================================ */
+:root[data-theme] .agents-sidebar span[class~="bg-fill-secondary"][class~="inset-0"],
+:root[data-theme] .agents-sidebar span[class~="bg-fill-secondary"][class~="absolute"] {
+  background: linear-gradient(180deg,
+      #d4e9f8 0%,
+      #b6d6ee 45%,
+      #a4c8e6 55%,
+      #c1def2 100%) !important;
+  border: 1px solid #7fb0d8 !important;
+  box-shadow:
+    inset 0 1px rgba(255,255,255,.6),
+    0 1px 2px rgba(0,50,120,.15) !important;
+}
+
+/* 让承载 overlay 的行容器把兄弟文字/图标保持黑色 */
+:root[data-theme] .agents-sidebar :where(li,div,a,button):has(> span[class~="bg-fill-secondary"][class~="inset-0"]),
+:root[data-theme] .agents-sidebar :where(li,div,a,button):has(> span[class~="bg-fill-secondary"][class~="absolute"]) {
+  color: #000000 !important;
+}
+:root[data-theme] .agents-sidebar :where(li,div,a,button):has(> span[class~="bg-fill-secondary"][class~="inset-0"]) *:not(span[class~="bg-fill-secondary"]),
+:root[data-theme] .agents-sidebar :where(li,div,a,button):has(> span[class~="bg-fill-secondary"][class~="absolute"]) *:not(span[class~="bg-fill-secondary"]) {
+  color: #000000 !important;
+  text-shadow: none !important;
+}
+:root[data-theme] .agents-sidebar :where(li,div,a,button):has(> span[class~="bg-fill-secondary"][class~="inset-0"]) svg,
+:root[data-theme] .agents-sidebar :where(li,div,a,button):has(> span[class~="bg-fill-secondary"][class~="absolute"]) svg {
+  color: #000000 !important;
+  stroke: currentColor !important;
+}
+
+/* ============================================================
+   中央聊天输入框 → 纯白直角
+   - .chat-input-primary-glow：主输入容器，去圆角、白底、淡蓝细边
+   - ::before/::after 是它周围的蓝色光晕（chat-input-glow-pulse
+     动画），全部干掉，避免"看起来是蓝色圆角"
+   - 输入框上方的辅助/状态条（.squircle-t-xl bg-primary-bg，
+     例如"正在生成命令..." 提示条）→ 淡蓝 #e4f0fc
+   ============================================================ */
+:root[data-theme] .chat-input-primary-glow {
+  border-radius: 0 !important;
+  background: #ffffff !important;
+  border-color: #a9d0ea !important;
+}
+/* 关键：干掉输入框外围那圈脉动的蓝色光晕（用户所见的"蓝色圆角") */
+:root[data-theme] .chat-input-primary-glow::before,
+:root[data-theme] .chat-input-primary-glow::after {
+  content: none !important;
+  display: none !important;
+  box-shadow: none !important;
+  animation: none !important;
+  background: transparent !important;
+}
+/* 主输入容器上方的辅助条（squircle-t-xl 圆头条 / bg-primary-bg 状态条） */
+:root[data-theme] [class~="squircle-t-xl"],
+:root[data-theme] [class~="bg-primary-bg"][class~="rounded-t-xl"] {
+  background: #e4f0fc !important;
+  border-radius: 0 !important;
+}
+:root[data-theme] [class~="squircle-t-xl"] > *,
+:root[data-theme] [class~="bg-primary-bg"][class~="rounded-t-xl"] > * {
+  background: #e4f0fc !important;
+  border-radius: 0 !important;
+}
