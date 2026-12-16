@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 /**
- * Qoder QQ 2007 皮肤 · CDP 安全注入器
+ * QQ 2007 小黄人皮肤 · CDP 安全注入器
+ *
+ * 不绑定具体产品：只要是 Electron 桌面客户端、且带 CDP 调试端口启动，
+ * 都能注入（Qoder / 千问办公 / Workbuddy / 豆包 / DeepSeek / Codex …）。
  *
  * 做法（零侵入，不改 app.asar，不破坏签名）：
- *   1. 通过 DevToolsActivePort 拿到 Qoder 渲染进程的 CDP 端口
- *   2. Runtime.evaluate 注入 QQ 蓝浅色主题：Qoder 的 Tailwind 工具类直接引用
+ *   1. 扫 ~/Library/Application Support 下各 userData 目录的 DevToolsActivePort，找出所有带调试端口的宿主
+ *   2. Runtime.evaluate 注入 QQ 蓝浅色主题：这类客户端的 Tailwind 工具类直接引用
  *      混淆过的 --qXXXX 变量，语义名只出现在选择器里，所以运行时扫样式表把
  *      「语义工具类 → 变量名」对出来再覆盖，不硬编码任何哈希
  *   3. 顶部 QQ 蓝标题栏 + 右侧悬浮「我的资料」QQ 秀资料卡（可折叠）
@@ -12,15 +15,17 @@
  *   5. 新任务欢迎页的涂鸦插画 → 换成冲浪小黄人（rAF+Math.sin 正弦浮动）
  *
  * 用法：
- *   node inject.js            # 注入/刷新皮肤
- *   node inject.js --heal     # 自愈：皮肤不在页面上才注入（launchd 定时调用）
- *   node inject.js --remove   # 移除皮肤并刷新页面还原（同时停掉自愈）
+ *   node inject.js                     # 注入/刷新皮肤（宿主取 hosts.json，没有则取全部带端口的）
+ *   node inject.js --host QwenWorkCN   # 只对指定宿主（userData 目录名，可重复）
+ *   node inject.js --hosts             # 列出本机可注入的宿主
+ *   node inject.js --heal              # 自愈：皮肤不在页面上才注入（launchd 定时调用）
+ *   node inject.js --remove            # 移除皮肤并刷新页面还原（同时停掉自愈）
  *
- * Qoder 的渲染进程会不定时重载（插件/MCP 变更等），重载后注入全部消失，
+ * 渲染进程会不定时重载（插件/MCP 变更等），重载后注入全部消失，
  * 所以定时跑 --heal 补回来；--remove 会写一个 disabled 标记让 --heal 停手，
- * 删掉 ~/.qoder/skin/disabled 即可恢复。
+ * 删掉皮肤目录下的 disabled 即可恢复。
  *
- * 依赖：Node >= 21（内置全局 WebSocket）。macOS。Qoder 需已启动且带调试端口。
+ * 依赖：Node >= 21（内置全局 WebSocket）。macOS。宿主需已启动且带调试端口。
  *
  * 自定义素材（改完直接重跑 node inject.js 生效）：
  *   qq/avatar.png     侧边栏头像卡里的头像（建议 40×40+ 的方形 PNG）
@@ -44,9 +49,9 @@ const MASCOT_STAGE_ATTR = 'data-qq-surf-stage';   // 冲浪公仔舞台标记
 const MASCOT_STYLE_ID = 'qw-qq-surf-style';       // 冲浪公仔样式表 id
 const DOODLE_HIDDEN_ATTR = 'data-qq-doodle-hidden'; // 被皮肤藏起来的官方涂鸦
 
-const PORT_FILE = path.join(
-  process.env.HOME, 'Library/Application Support/com.qoder.app.stable/DevToolsActivePort'
-);
+const { scanHosts, selectHosts, parseHostArgs, pickMainPage, httpGetJson } = require('./hosts.js');
+
+const HOSTS_FILE = path.join(__dirname, 'hosts.json');
 const DISABLED_FLAG = path.join(__dirname, 'disabled');
 const CSS_FILE = path.join(__dirname, 'cyber-neon.css');
 // 头像文件：用户可以直接替换 qq/avatar.png 来换成自己想要的头像
@@ -65,6 +70,43 @@ const AVATAR_GALLERY_DIR = path.join(__dirname, 'avatar-gallery');
 // QQ 秀素材目录（打包在 skill 内）
 const QQSHOW_ASSETS_DIR = path.join(__dirname, 'qqshow-assets');
 const QQSHOW_DATA_FILE = path.join(__dirname, 'qqshow-data.json');
+
+// 页面 CSP 的 img-src 不含 file:，素材只能经本地 HTTP 提供
+const ASSET_PORT = 47821;
+const ASSET_BASE = `http://127.0.0.1:${ASSET_PORT}`;
+const ASSET_SERVE_SCRIPT = path.join(__dirname, 'serve-assets.js');
+const ASSET_PID_FILE = path.join(__dirname, 'serve-assets.pid');
+
+function assetServerAlive() {
+  return new Promise((resolve) => {
+    const req = http.get(`${ASSET_BASE}/`, (res) => { res.resume(); resolve(true); });
+    req.on('error', () => resolve(false));
+    req.setTimeout(1500, () => { req.destroy(); resolve(false); });
+  });
+}
+
+async function ensureAssetServer() {
+  if (await assetServerAlive()) return;
+  const { spawn } = require('child_process');
+  const child = spawn(process.execPath, [ASSET_SERVE_SCRIPT], { detached: true, stdio: 'ignore' });
+  child.unref();
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    if (await assetServerAlive()) {
+      log(`QQ 秀素材服务已启动: ${ASSET_BASE}`);
+      return;
+    }
+  }
+  throw new Error(`QQ 秀素材服务启动失败: ${ASSET_BASE}`);
+}
+
+function stopAssetServer() {
+  try {
+    const pid = parseInt(fs.readFileSync(ASSET_PID_FILE, 'utf8'), 10);
+    if (pid > 0) process.kill(pid, 'SIGTERM');
+  } catch (e) {}
+  try { fs.unlinkSync(ASSET_PID_FILE); } catch (e) {}
+}
 
 /**
  * 扫描头像素材库，返回 [{category, name, uri}]
@@ -94,7 +136,7 @@ function loadAvatarGallery() {
 
 /**
  * 加载 QQ 秀素材分类数据
- * 从打包的 qqshow-data.json 读取，重写图片路径为 file:// URL
+ * 从打包的 qqshow-data.json 读取，重写图片路径为本地 HTTP URL
  */
 function loadQQShowCategories() {
   if (!fs.existsSync(QQSHOW_DATA_FILE)) {
@@ -103,8 +145,8 @@ function loadQQShowCategories() {
   }
   try {
     const data = JSON.parse(fs.readFileSync(QQSHOW_DATA_FILE, 'utf8'));
-    // 重写路径：/assets/xxx → file:///path/to/qqshow-assets/xxx
-    const baseUrl = 'file://' + QQSHOW_ASSETS_DIR;
+    // 重写路径：/assets/xxx → http://127.0.0.1:47821/xxx
+    const baseUrl = ASSET_BASE;
     const rewriteImg = (obj) => {
       if (!obj) return;
       if (obj.thumbnail) obj.thumbnail = obj.thumbnail.replace(/^\/assets\//, baseUrl + '/');
@@ -140,7 +182,7 @@ function toDataUri(p) {
 
 function log(msg) {
   const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-  console.log(`[${ts}] [QD-QQ] ${msg}`);
+  console.log(`[${ts}] [QQ2007] ${msg}`);
 }
 
 // 从 cyber-neon.css 的 :root 块里抽出 QQ 调色板：{ 'bg-container': '#ffffff', ... }
@@ -200,43 +242,40 @@ if (typeof WebSocket === 'undefined') {
   process.exit(1);
 }
 
-async function getDebugPort(retries = 10) {
-  for (let i = 0; i < retries; i++) {
-    try {
-      const content = fs.readFileSync(PORT_FILE, 'utf-8').trim();
-      const port = parseInt(content.split('\n')[0], 10);
-      if (port > 0) return port;
-    } catch (_) {}
-    log(`等待 Qoder 启动... (${i + 1}/${retries})`);
-    await sleep(2000);
+// 选宿主：--host / QQSKIN_HOSTS / hosts.json 都可以；都没给就取全部带调试端口的
+async function resolveHosts() {
+  const live = (await scanHosts()).filter((h) => h.alive);
+  const wanted = parseHostArgs(process.argv.slice(2), process.env.QQSKIN_HOSTS, HOSTS_FILE);
+  const picked = selectHosts(live, wanted);
+  if (!picked.length) {
+    const names = live.map((h) => h.name).join(', ') || '(无)';
+    throw new Error(
+      `没有可注入的宿主。当前带调试端口的宿主：${names}。` +
+      '用 --host <userData 目录名> 指定，或让宿主带 --remote-debugging-port 启动（见 scripts/arm.js）'
+    );
   }
-  throw new Error('无法读取 DevToolsActivePort，Qoder 可能未启动或未带调试端口');
+  return picked;
 }
 
-function httpGet(url) {
-  return new Promise((resolve, reject) => {
-    http.get(url, res => {
-      let data = '';
-      res.on('data', c => data += c);
-      res.on('end', () => resolve(JSON.parse(data)));
-    }).on('error', reject);
-  });
+// 顶栏和默认签名里显示的应用名：优先用 .app 包名，退而求其次用 userData 目录名
+function appLabel(host) {
+  const m = host.appBin ? /\/([^/]+)\.app\/Contents\/MacOS\//.exec(host.appBin) : null;
+  return m ? m[1] : host.name;
 }
 
-async function findMainPage(port, retries = 20) {
-  // Qoder 的 index.html 故意不声明 <title>（否则所有窗口共用同一个名字），
-  // 所以只能按入口 URL 认主窗口；冷启动时渲染进程要过一会儿才出现在 /json 里。
+async function findMainPage(host, retries = 20) {
+  // 这类客户端的入口页常常不声明 <title>（否则所有窗口共用同一个名字），
+  // 所以按 URL 认主窗口：排除内置浏览器/devtools/data: 页，优先 workbenchScope=primary。
   for (let i = 0; i < retries; i++) {
     try {
-      const targets = await httpGet(`http://127.0.0.1:${port}/json`);
-      const pages = targets.filter(t => t.type === 'page' && /\/renderer\/index\.html/.test(t.url));
-      const main = pages.find(t => /workbenchScope=primary/.test(t.url)) || pages[0];
+      const targets = await httpGetJson(`http://127.0.0.1:${host.port}/json`);
+      const main = pickMainPage(targets);
       if (main) return main.webSocketDebuggerUrl;
     } catch (_) { /* 启动初期 /json 可能短暂不可达，忽略后重试 */ }
-    log(`等待 Qoder 主页面就绪... (${i + 1}/${retries})`);
+    log(`[${host.name}] 等待主页面就绪... (${i + 1}/${retries})`);
     await sleep(1500);
   }
-  throw new Error('未找到 Qoder 主页面');
+  throw new Error(`[${host.name}] 未找到应用主页面`);
 }
 
 function cdpEval(wsUrl, expression) {
@@ -304,57 +343,72 @@ function cleanupExpr() {
 async function remove() {
   log('正在移除 QQ 皮肤...');
   fs.writeFileSync(DISABLED_FLAG, new Date().toISOString());
-  const port = await getDebugPort(3);
-  const wsUrl = await findMainPage(port);
-  await cdpEval(wsUrl, cleanupExpr());
-  await cdpSend(wsUrl, 'Page.reload', { ignoreCache: false });
-  log('已移除皮肤并刷新页面（自愈已停，删掉 disabled 文件可恢复）。');
+  stopAssetServer();
+  const live = (await scanHosts()).filter((h) => h.alive);
+  const wanted = parseHostArgs(process.argv.slice(2), process.env.QQSKIN_HOSTS, HOSTS_FILE);
+  for (const host of selectHosts(live, wanted)) {
+    try {
+      const wsUrl = await findMainPage(host, 3);
+      await cdpEval(wsUrl, cleanupExpr());
+      await cdpSend(wsUrl, 'Page.reload', { ignoreCache: false });
+      log(`[${host.name}] 已移除皮肤并刷新页面`);
+    } catch (e) {
+      log(`[${host.name}] 移除失败：${e.message}`);
+    }
+  }
+  log('自愈已停（删掉 disabled 文件可恢复）。');
 }
 
-// 定时自愈：Qoder 没在跑、或皮肤还在页面上，就什么都不做（不写日志，避免刷屏）
+// 定时自愈：宿主没在跑、或皮肤还在页面上，就什么都不做（不写日志，避免刷屏）
 async function heal() {
   if (fs.existsSync(DISABLED_FLAG)) return;
-  let port = 0;
-  try { port = parseInt(fs.readFileSync(PORT_FILE, 'utf-8').trim().split('\n')[0], 10); } catch (_) {}
-  if (!(port > 0)) return;
-  let wsUrl;
-  try { wsUrl = await findMainPage(port, 2); } catch (_) { return; }
-  const r = await cdpEval(wsUrl, `(function(){
-    return !!(document.getElementById('${SKIN_ID}')
-      && document.getElementById('${TITLEBAR_ID}')
-      && document.getElementById('${DOCK_ID}'));
-  })()`);
-  if (r?.result?.value === true) return;
-  log('页面已重载、皮肤丢失，重新注入');
-  await main();
+  let hosts;
+  try { hosts = await resolveHosts(); } catch (_) { return; }
+
+  let missing = false;
+  for (const host of hosts) {
+    let wsUrl;
+    try { wsUrl = await findMainPage(host, 2); } catch (_) { continue; }
+    const r = await cdpEval(wsUrl, `(function(){
+      return !!(document.getElementById('${SKIN_ID}')
+        && document.getElementById('${TITLEBAR_ID}')
+        && document.getElementById('${DOCK_ID}'));
+    })()`);
+    if (r?.result?.value === true) continue;
+    log(`[${host.name}] 页面已重载、皮肤丢失，重新注入`);
+    missing = true;
+  }
+  if (missing) await main();
 }
 
-async function main() {
-  log('正在注入 QQ 2007 皮肤...');
-
+// 素材只读一次，多个宿主共用
+async function prepare() {
   if (!fs.existsSync(CSS_FILE)) throw new Error(`皮肤文件不存在: ${CSS_FILE}`);
-  const css = fs.readFileSync(CSS_FILE, 'utf-8');
+  const ctx = {
+    css: fs.readFileSync(CSS_FILE, 'utf-8'),
+    avatarUri: toDataUri(AVATAR_FILE),
+    qqshowUri: toDataUri(QQSHOW_FILE),
+    lvlStarUri: toDataUri(LVL_STAR_FILE),
+    lvlMoonUri: toDataUri(LVL_MOON_FILE),
+    lvlSunUri: toDataUri(LVL_SUN_FILE),
+    lvlCrownUri: toDataUri(LVL_CROWN_FILE),
+    surfingUri: toDataUri(SURFING_FILE),
+    avatarGallery: loadAvatarGallery(),
+    qqshowCategories: loadQQShowCategories()
+  };
 
-  const avatarUri = toDataUri(AVATAR_FILE);
-  const qqshowUri  = toDataUri(QQSHOW_FILE);
-  const lvlStarUri = toDataUri(LVL_STAR_FILE);
-  const lvlMoonUri = toDataUri(LVL_MOON_FILE);
-  const lvlSunUri  = toDataUri(LVL_SUN_FILE);
-  const lvlCrownUri = toDataUri(LVL_CROWN_FILE);
-  const surfingUri = toDataUri(SURFING_FILE);
+  log(`头像素材库: ${ctx.avatarGallery.length} 张`);
+  if (ctx.qqshowCategories.length > 0) await ensureAssetServer();
+  log(`QQ 秀素材: ${ctx.qqshowCategories.length} 分类, ${ctx.qqshowCategories.reduce((s, c) => s + c.items.length, 0)} 件`);
+  return ctx;
+}
 
-  log('加载头像素材库...');
-  const avatarGallery = loadAvatarGallery();
-  log(`头像素材库: ${avatarGallery.length} 张`);
+async function injectInto(ctx, host) {
+  const { css, avatarUri, qqshowUri, lvlStarUri, lvlMoonUri, lvlSunUri, lvlCrownUri,
+          surfingUri, avatarGallery, qqshowCategories } = ctx;
 
-  log('加载 QQ 秀素材库...');
-  const qqshowCategories = loadQQShowCategories();
-  log(`QQ 秀素材: ${qqshowCategories.length} 分类, ${qqshowCategories.reduce((s,c) => s + c.items.length, 0)} 件`);
-
-  const port = await getDebugPort();
-  log(`CDP 端口: ${port}`);
-  const wsUrl = await findMainPage(port);
-  log(`目标: ${wsUrl}`);
+  const wsUrl = await findMainPage(host);
+  log(`[${host.name}] 目标: ${wsUrl}`);
 
   // 先清理旧残留
   await cdpEval(wsUrl, cleanupExpr());
@@ -408,12 +462,14 @@ async function main() {
     })();
   `;
   const r1 = await cdpEval(wsUrl, cssCode);
-  log(`CSS 注入: ${JSON.stringify(r1?.result?.value || r1)}`);
+  log(`[${host.name}] CSS 注入: ${JSON.stringify(r1?.result?.value || r1)}`);
 
   // 第二步：QQ 顶部标题栏 + 右侧 QQ 秀（挂到停靠面板，可折叠）
   const chromeCode = `
     (function() {
+      var APP_NAME = ${JSON.stringify(appLabel(host))};
       var AVATAR = ${JSON.stringify(avatarUri)};
+      var ASSET_BASE = ${JSON.stringify(ASSET_BASE)};
       var QQSHOW  = ${JSON.stringify(qqshowUri)};
       var LVL_STAR  = ${JSON.stringify(lvlStarUri)};
       var LVL_MOON  = ${JSON.stringify(lvlMoonUri)};
@@ -447,7 +503,7 @@ async function main() {
         bar.appendChild(dragStrip);
 
         var title = document.createElement('div');
-        title.textContent = 'QQ 2007 – Qoder';
+        title.textContent = 'QQ 2007 – ' + APP_NAME;
         title.style.cssText = 'position:absolute;left:84px;top:0;height:30px;display:flex;align-items:center;'
           + 'color:#fff;font-size:12px;font-weight:700;letter-spacing:.2px;pointer-events:none;'
           + 'text-shadow:1px 1px 2px rgba(0,28,92,.82);white-space:nowrap;';
@@ -484,8 +540,27 @@ async function main() {
       var QQSHOW_EDITOR_ID = 'qw-qqshow-editor';
       var QQSHOW_LS_KEY = '__qq_skin_outfit';
 
+      // 旧存档里的 file:// 素材地址在当前 CSP 下加载不了，统一改写成本地服务地址
+      function fixAssetUrls(v) {
+        if (!v || typeof v !== 'object') return v;
+        for (var k in v) {
+          if (typeof v[k] === 'string') {
+            if (k === 'image' || k === 'thumbnail') {
+              var marker = '/qqshow-assets/';
+              var at = v[k].indexOf(marker);
+              if (v[k].indexOf('file://') === 0 && at >= 0) {
+                v[k] = ASSET_BASE + '/' + v[k].slice(at + marker.length);
+              }
+            }
+          } else if (typeof v[k] === 'object') {
+            fixAssetUrls(v[k]);
+          }
+        }
+        return v;
+      }
+
       function getStoredOutfit() {
-        try { return JSON.parse(localStorage.getItem(QQSHOW_LS_KEY) || '{}'); } catch(e) { return {}; }
+        try { return fixAssetUrls(JSON.parse(localStorage.getItem(QQSHOW_LS_KEY) || '{}')); } catch(e) { return {}; }
       }
       function saveOutfit(outfit) {
         try { localStorage.setItem(QQSHOW_LS_KEY, JSON.stringify(outfit)); } catch(e) {}
@@ -494,7 +569,7 @@ async function main() {
       // ---------- 草稿箱：记录未提交的换装，防止中途退出丢失 ----------
       var QQSHOW_DRAFT_KEY = '__qq_skin_outfit_draft';
       function getDraft() {
-        try { var d = localStorage.getItem(QQSHOW_DRAFT_KEY); return d ? JSON.parse(d) : null; } catch(e) { return null; }
+        try { var d = localStorage.getItem(QQSHOW_DRAFT_KEY); return d ? fixAssetUrls(JSON.parse(d)) : null; } catch(e) { return null; }
       }
       function saveDraft(outfit) {
         try { localStorage.setItem(QQSHOW_DRAFT_KEY, JSON.stringify(outfit)); } catch(e) {}
@@ -611,7 +686,7 @@ async function main() {
         // 创建全屏遮罩 + 编辑器面板
         var overlay = document.createElement('div');
         overlay.id = QQSHOW_EDITOR_ID;
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,20,50,.55);'
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,20,50,.55);'
           + 'display:flex;align-items:center;justify-content:center;';
 
         var panel = document.createElement('div');
@@ -862,7 +937,7 @@ async function main() {
       }
       var QQ_PROFILE_KEY = '__qq_skin_profile';
       function getProfile() {
-        var def = { nick:'小Q', status:'online', level:16, identities:['blue'], sign:'与 Qoder 一起干活 \\u2728' };
+        var def = { nick:'小Q', status:'online', level:16, identities:['blue'], sign:'与 ' + APP_NAME + ' 一起干活 \\u2728' };
         try {
           var p = JSON.parse(localStorage.getItem(QQ_PROFILE_KEY) || '{}');
           for (var k in p) { if (p[k] !== undefined && p[k] !== null) def[k] = p[k]; }
@@ -1089,6 +1164,26 @@ async function main() {
         }, 30);
       }
 
+      // 资料卡宽度跟随 Qoder 右侧状态栏，并与其右边缘对齐
+      function syncDockWidth() {
+        var dock = document.getElementById('${DOCK_ID}');
+        if (!dock) return;
+        var best = null;
+        var els = document.querySelectorAll('div,section,aside');
+        for (var i = 0; i < els.length; i++) {
+          var el = els[i];
+          if (el.id && el.id.indexOf('qw-') === 0) continue;
+          if (el.getAttribute('data-qq-inject')) continue;
+          var rc = el.getBoundingClientRect();
+          if (rc.width < 180 || rc.width > 720) continue;
+          if (rc.height < window.innerHeight * 0.6) continue;
+          if (window.innerWidth - rc.right > 24) continue;
+          if (!best || rc.width > best.width) best = rc;
+        }
+        dock.style.width = Math.round(best ? best.width : 280) + 'px';
+        dock.style.right = (best ? Math.max(0, Math.round(window.innerWidth - best.right)) : 8) + 'px';
+      }
+
       function buildQQShow() {
         // Qoder 没有固定的右侧停靠面板，资料卡挂在窗口右上角的悬浮容器里，
         // 容器自带头部开关，收起后只剩一条 20px 的 QQ 蓝标签。
@@ -1134,6 +1229,7 @@ async function main() {
           dock.appendChild(body);
           document.body.appendChild(dock);
         }
+        syncDockWidth();
         var dockBody = dock.lastElementChild;
         var existing = document.getElementById('${PROFILE_ID}');
         if (existing && dockBody.contains(existing)) return 0;
@@ -1286,20 +1382,20 @@ async function main() {
     })();
   `;
   const r2 = await cdpEval(wsUrl, chromeCode);
-  log(`顶栏/资料卡: ${JSON.stringify(r2?.result?.value || r2)}`);
+  log(`[${host.name}] 顶栏/资料卡: ${JSON.stringify(r2?.result?.value || r2)}`);
 
   // 第三步 a：注入头像素材库到 window.__qqAvatarGallery
   if (avatarGallery.length > 0) {
     const galleryCode = `window.__qqAvatarGallery = ${JSON.stringify(avatarGallery)}; 'gallery=' + window.__qqAvatarGallery.length;`;
     const rGal = await cdpEval(wsUrl, galleryCode);
-    log(`头像库注入: ${JSON.stringify(rGal?.result?.value || rGal)}`);
+    log(`[${host.name}] 头像库注入: ${JSON.stringify(rGal?.result?.value || rGal)}`);
   }
 
   // 第三步 a2：注入 QQ 秀素材分类到 window.__qqShowCategories
   if (qqshowCategories.length > 0) {
     const catCode = `window.__qqShowCategories = ${JSON.stringify(qqshowCategories)}; 'qqshow_cats=' + window.__qqShowCategories.length;`;
     const rCat = await cdpEval(wsUrl, catCode);
-    log(`QQ 秀素材注入: ${JSON.stringify(rCat?.result?.value || rCat)}`);
+    log(`[${host.name}] QQ 秀素材注入: ${JSON.stringify(rCat?.result?.value || rCat)}`);
   }
 
   // 第三步 b：侧边栏顶部插入 企鹅 + "我在线上 ▾" + 点击头像换头像（插入 DOM 撑开布局 + observer 兜底）
@@ -1599,9 +1695,32 @@ async function main() {
         return box;
       }
 
+      // 各家客户端的侧边栏锚点不一样：优先用显式 data-* 标记，
+      // 退而求其次找左侧的窄栏（宽度不到视口一半、高度够高），找不到就不插头像卡
+      var SIDE_SELECTORS = [
+        '[data-layout-sidebar-content]',
+        '[data-sidebar-content]',
+        'aside[class*="sidebar"]',
+        'nav[class*="sidebar"]',
+        'aside',
+        'nav'
+      ];
+      function findSide() {
+        for (var i = 0; i < SIDE_SELECTORS.length; i++) {
+          var els = document.querySelectorAll(SIDE_SELECTORS[i]);
+          for (var j = 0; j < els.length; j++) {
+            var el = els[j];
+            if (el.querySelector('#' + CARD_ID)) return el;
+            var w = el.offsetWidth, h = el.offsetHeight;
+            if (w > 80 && w < window.innerWidth * 0.5 && h > window.innerHeight * 0.4) return el;
+          }
+        }
+        return null;
+      }
+
       function ensure() {
-        // Qoder 左侧导航栏的内容区（会话列表那一条），头像卡插在它的最顶部
-        var side = document.querySelector('[data-layout-sidebar-content]');
+        // 左侧导航栏的内容区（会话列表那一条），头像卡插在它的最顶部
+        var side = findSide();
         if (!side) return 0;
         if (side.querySelector('#'+CARD_ID)) return 0;
         var card = buildCard();
@@ -1636,16 +1755,17 @@ async function main() {
     })();
   `;
   const r3 = await cdpEval(wsUrl, sideCode);
-  log(`侧边栏头像: ${JSON.stringify(r3?.result?.value || r3)}`);
+  log(`[${host.name}] 侧边栏头像: ${JSON.stringify(r3?.result?.value || r3)}`);
 
   // 第四步：新任务欢迎页公仔 → 冲浪小黄人
-  // 定位欢迎语 h1[data-new-chat-greeting]，把它上方的官方涂鸦插画藏掉，
+  // 定位欢迎语标题（Qoder 是 h1[data-new-chat-greeting]，其它客户端退而求其次找 greeting 类名），
   // 在问候语之前插入 qq-surfing.png（已带透明通道），用 rAF + Math.sin 做正弦波上下浮动（冲浪）。
   const surfCode = `
     (function() {
       var SURF_URI  = ${JSON.stringify(surfingUri)};
       var STAGE_ATTR = '${MASCOT_STAGE_ATTR}';
       var STYLE_ID   = '${MASCOT_STYLE_ID}';
+      var GREETING_SELECTOR = 'h1[data-new-chat-greeting], [data-new-chat-greeting], h1[class*="greeting"]';
       if (!SURF_URI) return 'skip: no qq-surfing image';
 
       var oldStyle = document.getElementById(STYLE_ID);
@@ -1695,17 +1815,20 @@ async function main() {
 
       function ensure() {
         var n = 0;
-        var greetings = document.querySelectorAll('h1[data-new-chat-greeting]');
+        var greetings = document.querySelectorAll(GREETING_SELECTOR);
         greetings.forEach(function(h1) {
           var host = h1.parentElement;
           if (!host) return;
-          // 官方欢迎页的涂鸦插画就在问候语上方，藏掉它给公仔腾位置。
+          // 只有带 data-new-chat-greeting 标记的欢迎页才藏掉它上方的官方涂鸦插画；
+          // 其它客户端不确定上一个兄弟是什么，不动它，只在问候语前插公仔。
           // 舞台插在 h1 之前之后，h1 的前一个兄弟就变成舞台自己了，
           // 所以必须排除掉，否则第二轮 ensure 会把公仔当成涂鸦藏起来。
-          var doodle = h1.previousElementSibling;
-          if (doodle && !doodle.hasAttribute(STAGE_ATTR) && !doodle.hasAttribute('${DOODLE_HIDDEN_ATTR}')) {
-            doodle.setAttribute('${DOODLE_HIDDEN_ATTR}', '1');
-            doodle.style.display = 'none';
+          if (h1.hasAttribute('data-new-chat-greeting')) {
+            var doodle = h1.previousElementSibling;
+            if (doodle && !doodle.hasAttribute(STAGE_ATTR) && !doodle.hasAttribute('${DOODLE_HIDDEN_ATTR}')) {
+              doodle.setAttribute('${DOODLE_HIDDEN_ATTR}', '1');
+              doodle.style.display = 'none';
+            }
           }
           if (host.querySelector('[' + STAGE_ATTR + ']')) return;
           buildStage(host, h1);
@@ -1727,18 +1850,43 @@ async function main() {
       window.__qwSurfObs = new MutationObserver(function(){ schedule(); });
       window.__qwSurfObs.observe(document.body, { childList: true, subtree: true });
 
-      return 'surf mascot: hosts=' + document.querySelectorAll('h1[data-new-chat-greeting]').length + ', built=' + count + ', observer=active';
+      return 'surf mascot: hosts=' + document.querySelectorAll(GREETING_SELECTOR).length + ', built=' + count + ', observer=active';
     })();
   `;
   const r4 = await cdpEval(wsUrl, surfCode);
-  log(`冲浪公仔: ${JSON.stringify(r4?.result?.value || r4)}`);
-
-  log('QQ 2007 皮肤已生效!');
+  log(`[${host.name}] 冲浪公仔: ${JSON.stringify(r4?.result?.value || r4)}`);
 }
 
-const run = REMOVE ? remove() : HEAL ? heal() : main();
-run.catch(err => {
-  if (HEAL) process.exit(0); // 定时自愈：Qoder 正在启动/关闭时的瞬时失败不记错
-  log(`错误: ${err.message}`);
-  process.exit(1);
-});
+async function main() {
+  log('正在注入 QQ 2007 皮肤...');
+  const ctx = await prepare();
+  const hosts = await resolveHosts();
+  let ok = 0;
+  let lastErr = null;
+  for (const host of hosts) {
+    try {
+      await injectInto(ctx, host);
+      ok++;
+    } catch (e) {
+      lastErr = e;
+      log(`[${host.name}] 注入失败: ${e.message}`);
+    }
+  }
+  if (!ok) throw lastErr || new Error('没有可注入的宿主');
+  log(`QQ 2007 皮肤已生效（${ok}/${hosts.length} 个宿主）`);
+}
+
+if (process.argv.includes('--hosts')) {
+  scanHosts().then((hosts) => {
+    const live = hosts.filter((h) => h.alive);
+    if (!live.length) { console.log('没有带调试端口的宿主。'); return; }
+    for (const h of live) console.log(`${h.name}\t端口 ${h.port}\t${h.appBin || ''}`);
+  }).catch((e) => { console.error('错误：' + e.message); process.exit(1); });
+} else {
+  const run = REMOVE ? remove() : HEAL ? heal() : main();
+  run.catch((err) => {
+    if (HEAL) process.exit(0); // 定时自愈：宿主正在启动/关闭时的瞬时失败不记错
+    log(`错误: ${err.message}`);
+    process.exit(1);
+  });
+}
